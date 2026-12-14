@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OFFICE-DB | Air Cargo Loadmaster Hub</title>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <!-- 상단 화이트 헤더 -->
+  <header class="top-header no-print">
+    <div class="header-inner">
+      <div class="brand-area" id="brand-home" role="button" tabindex="0">
+        <svg class="brand-logo" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <circle cx="18" cy="18" r="16" stroke="#00256C" stroke-width="2.5"/>
+          <path d="M8 20L28 13L21 25L17 20L8 20Z" fill="#0082BA"/>
+          <circle cx="22" cy="15" r="2" fill="#00256C"/>
+        </svg>
+        <div class="brand-text">
+          <span class="brand-title" id="header-site-title">OFFICE-DB</span>
+          <span class="brand-sub" id="header-company-name">ASIANA AIRPORT</span>
+        </div>
+      </div>
+
+      <button class="mobile-menu-btn" id="mobile-menu-btn" type="button">☰ 메뉴</button>
+
+      <nav class="header-nav" id="header-nav">
+        <div id="header-menu-links" class="header-menu-links"></div>
+        <div class="header-auth-box" id="header-auth-box"></div>
+      </nav>
+    </div>
+
+    <!-- 상단 네이비 4단 퀵 탭 -->
+    <div class="navy-bar">
+      <div class="navy-bar-inner" id="navy-quick-tabs"></div>
+    </div>
+  </header>
+
+  <!-- 로그인 게이트 (미인증 시 표시) -->
+  <section id="auth-gate" class="auth-gate hidden no-print">
+    <div class="auth-card">
+      <div class="auth-card-header">
+        <span class="auth-badge" id="auth-company-badge">ASIANA AIRPORT</span>
+        <h1>OFFICE-DB 로그인</h1>
+        <p>허가된 Loadmaster / 조업 담당자 전용 포털입니다.</p>
+      </div>
+
+      <form id="login-form" class="auth-form">
+        <div class="form-group">
+          <label for="login-email">이메일 (ID)</label>
+          <input type="email" id="login-email" required placeholder="name@example.com" autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label for="login-password">비밀번호</label>
+          <input type="password" id="login-password" required placeholder="비밀번호 입력" autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-sky btn-full">로그인</button>
+      </form>
+
+      <div class="auth-actions">
+        <button type="button" id="btn-reset-pw" class="btn-link">비밀번호 설정 / 재설정 메일 받기</button>
+      </div>
+
+      <div id="auth-message" class="auth-message hidden"></div>
+
+      <!-- Firebase 미연결 초기 상태일 때만 노출되는 안내/미리보기 -->
+      <div id="setup-notice" class="setup-notice hidden">
+        <strong>초기 설정 안내:</strong> <code>js/config.js</code>에 Firebase 설정을 입력하면 실서버 로그인과 DB가 작동합니다.
+        <button type="button" id="btn-demo-preview" class="btn btn-navy btn-sm" style="margin-top:8px; width:100%;">
+          설정 전 UI 미리보기 (데모 관리자 모드)
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 메인 앱 워크스페이스 -->
+  <main id="app-main" class="app-main hidden"></main>
+
+  <!-- 공통 모달 -->
+  <div id="app-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true">
+    <div class="modal-box" id="modal-box">
+      <div class="modal-header">
+        <h3 id="modal-title">상세 보기</h3>
+        <button type="button" id="modal-close" class="modal-close" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 인쇄 전용 영역 (CBM 리스트 인쇄 등) -->
+  <div id="print-area" class="print-only"></div>
+
+  <footer class="app-footer no-print">
+    <div class="footer-inner">
+      <span id="footer-company-copy">© ASIANA AIRPORT · Loadmaster Operations Hub</span>
+      <span>GitHub Pages + Firebase + Google Drive AI</span>
+    </div>
+  </footer>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
