@@ -1,6 +1,6 @@
 export const APP_CONFIG = {
   siteTitle: "OFFICE-DB",
-  companyName: "ASIANA AIRPORT", // ★ 몇 달 후 회사명 변경 시 여기 1줄만 수정
+  companyName: "Kim myungil", // ★ 몇 달 후 회사명 변경 시 여기 1줄만 수정
 
   // 관리자 이메일 (소문자) - Firestore 보안 규칙(firestore.rules)과 반드시 일치시킬 것
   adminEmails: ["realredox@gmail.com"],
