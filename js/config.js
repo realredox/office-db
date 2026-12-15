@@ -3,7 +3,7 @@ export const APP_CONFIG = {
   companyName: "ASIANA AIRPORT", // ★ 몇 달 후 회사명 변경 시 여기 1줄만 수정
 
   // 관리자 이메일 (소문자) - Firestore 보안 규칙(firestore.rules)과 반드시 일치시킬 것
-  adminEmails: ["your-admin-email@gmail.com"],
+  adminEmails: ["realredox@gmail.com"],
 
   // airpulse-db 스케줄 데이터 경로 (CSV 또는 JSON 지원)
   airpulseScheduleUrl: "https://realredox.github.io/airpulse-db/data/schedule.json",
@@ -13,13 +13,14 @@ export const APP_CONFIG = {
 
   // Firebase 콘솔 > 프로젝트 설정 > 내 앱(웹)에서 복사한 값 붙여넣기
   firebaseConfig: {
-    apiKey: "YOUR_API_KEY",
-    authDomain: "YOUR_PROJECT.firebaseapp.com",
-    projectId: "YOUR_PROJECT_ID",
-    storageBucket: "YOUR_PROJECT.firebasestorage.app",
-    messagingSenderId: "000000000000",
-    appId: "1:000000000000:web:000000000000"
-  }
+  apiKey: "AIzaSyBbcju1CB6_vBijp-Q83iBtdjpvLlU6Qg0",
+  authDomain: "office-db-3fe49.firebaseapp.com",
+  projectId: "office-db-3fe49",
+  storageBucket: "office-db-3fe49.firebasestorage.app",
+  messagingSenderId: "781986557104",
+  appId: "1:781986557104:web:598357aea876b08e201f75",
+  measurementId: "G-P162FXPWBE"
+}
 };
 
 // 상단 화이트 헤더 우측 메뉴 (Station File은 로그인 앞 배치)
