@@ -160,7 +160,12 @@ async function renderVinylCalculator(body) {
 // =========================================================================
 // 2. 통합 업무 계산기 (calculator 261105.py 1:1 이식)
 // =========================================================================
+// =========================================================================
+// 2. 통합 업무 계산기 (calculator 261105.py 1:1 이식)
+// =========================================================================
 function renderWorkCalculator(body) {
+  const MU_ROWS = 8; // 동방항공 MU5050 행 수 (01~08)
+
   body.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
       <strong style="color:var(--navy); font-size:15px;">✈ ${APP_CONFIG.companyName} · Loadmaster 통합 업무 계산기</strong>
@@ -174,22 +179,22 @@ function renderWorkCalculator(body) {
         <div class="form-group">
           <label>센티미터 (cm) ⇄ 인치 (in)</label>
           <div style="display:flex; gap:8px; align-items:center;">
-            <input type="number" id="u-cm" placeholder="cm" step="any" /> <span>⇄</span>
-            <input type="number" id="u-in" placeholder="in" step="any" />
+            <input type="number" id="u-cm" placeholder="cm" step="any" style="min-width:0;" /> <span>⇄</span>
+            <input type="number" id="u-in" placeholder="in" step="any" style="min-width:0;" />
           </div>
         </div>
         <div class="form-group">
           <label>킬로그램 (kg) ⇄ 파운드 (lb)</label>
           <div style="display:flex; gap:8px; align-items:center;">
-            <input type="number" id="u-kg" placeholder="kg" step="any" /> <span>⇄</span>
-            <input type="number" id="u-lb" placeholder="lb" step="any" />
+            <input type="number" id="u-kg" placeholder="kg" step="any" style="min-width:0;" /> <span>⇄</span>
+            <input type="number" id="u-lb" placeholder="lb" step="any" style="min-width:0;" />
           </div>
         </div>
         <div class="form-group" style="margin-bottom:0;">
           <label>LOCAL TIME (KST) ⇄ ZULU TIME (UTC ±9h, 시:분)</label>
           <div style="display:flex; gap:8px; align-items:center;">
-            <input type="text" id="u-kst" placeholder="14:30" /> <span>⇄</span>
-            <input type="text" id="u-utc" placeholder="05:30" />
+            <input type="text" id="u-kst" placeholder="14:30" style="min-width:0;" /> <span>⇄</span>
+            <input type="text" id="u-utc" placeholder="05:30" style="min-width:0;" />
           </div>
         </div>
       </div>
@@ -213,18 +218,18 @@ function renderWorkCalculator(body) {
         <h4>MULTI CBM CALCULATOR</h4>
         <div id="cbm-list" style="background:#F8FAFC; border:1px solid var(--border); border-radius:4px; padding:8px; height:120px; overflow-y:auto; font-size:12.5px; font-family:monospace; margin-bottom:8px;"></div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px;">
-          <input type="number" id="cbm-w" placeholder="가로 W (cm)" />
-          <input type="number" id="cbm-l" placeholder="세로 L (cm)" />
-          <input type="number" id="cbm-h" placeholder="높이 H (cm)" />
-          <input type="number" id="cbm-q" placeholder="수량 Qty (기본 1)" />
+          <input type="number" id="cbm-w" class="cbm-input" min="0" placeholder="가로 W (cm)" />
+          <input type="number" id="cbm-l" class="cbm-input" min="0" placeholder="세로 L (cm)" />
+          <input type="number" id="cbm-h" class="cbm-input" min="0" placeholder="높이 H (cm)" />
+          <input type="number" id="cbm-q" class="cbm-input" min="1" placeholder="수량 (기본 1)" />
         </div>
         <div style="display:flex; gap:6px; margin-bottom:8px;">
           <button type="button" class="btn btn-sky btn-sm" id="cbm-add" style="flex:1;">리스트 추가 (Enter)</button>
           <button type="button" class="btn btn-navy btn-sm" id="cbm-total" style="flex:1;">최종 합산 (=)</button>
         </div>
-        <div style="display:grid; grid-template-columns:1fr 1.5fr; gap:6px; margin-bottom:8px;">
-          <input type="text" id="cbm-ttl-qty" readonly placeholder="TTL 수량" style="padding:6px; border:1px solid var(--border); text-align:right; font-weight:700;" />
-          <input type="text" id="cbm-ttl-res" readonly placeholder="최종 CBM (올림)" style="padding:6px; border:1px solid var(--border); text-align:right; font-weight:700; color:var(--sky); background:#F0F7FF;" />
+        <div style="display:grid; grid-template-columns:1fr 1.35fr; gap:6px; margin-bottom:8px;">
+          <input type="text" id="cbm-ttl-qty" class="cbm-input" readonly placeholder="TTL 수량" style="text-align:right; font-weight:700;" />
+          <input type="text" id="cbm-ttl-res" class="cbm-input" readonly placeholder="최종 CBM (올림)" style="text-align:right; font-weight:700; color:var(--sky); background:#F0F7FF;" />
         </div>
         <div style="display:flex; gap:6px;">
           <button type="button" class="btn btn-danger btn-sm" id="cbm-clear" style="flex:1;">CBM 초기화</button>
@@ -232,7 +237,7 @@ function renderWorkCalculator(body) {
         </div>
       </div>
 
-      <!-- 패널 4: 동방항공 MU5050 전용 -->
+      <!-- 패널 4: 동방항공 MU5050 전용 (8행) -->
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
           <h4 style="margin:0; border:none; padding:0;">동방항공 MU5050 전용</h4>
@@ -240,7 +245,14 @@ function renderWorkCalculator(body) {
         </div>
         <div class="table-wrap">
           <table class="data-table mu-table">
-            <thead><tr><th>번호</th><th>Weight</th><th>검수 CBM</th><th>수정 CBM</th></tr></thead>
+            <thead>
+              <tr>
+                <th style="width:34px;">No</th>
+                <th>Weight</th>
+                <th>검수 CBM</th>
+                <th style="width:58px;">수정 CBM</th>
+              </tr>
+            </thead>
             <tbody id="mu-tbody"></tbody>
           </table>
         </div>
@@ -376,9 +388,9 @@ function renderWorkCalculator(body) {
     window.print();
   };
 
-  // --- 동방항공 MU5050 전용 12행 ---
+  // --- 동방항공 MU5050 전용 8행 ---
   const muBody = document.getElementById("mu-tbody");
-  muBody.innerHTML = Array.from({ length: 12 }, (_, i) => `
+  muBody.innerHTML = Array.from({ length: MU_ROWS }, (_, i) => `
     <tr>
       <td>${String(i + 1).padStart(2, "0")}</td>
       <td><input type="number" step="any" class="mu-w" data-i="${i}" /></td>
@@ -405,7 +417,7 @@ function renderWorkCalculator(body) {
 
   const clearMu = () => {
     muBody.querySelectorAll("input").forEach((inp) => (inp.value = ""));
-    for (let i = 0; i < 12; i++) document.getElementById(`mu-out-${i}`).textContent = "-";
+    for (let i = 0; i < MU_ROWS; i++) document.getElementById(`mu-out-${i}`).textContent = "-";
   };
   document.getElementById("mu-clear").onclick = clearMu;
   document.getElementById("wc-master-clear").onclick = () => {
