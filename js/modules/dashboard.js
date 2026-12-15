@@ -10,8 +10,8 @@ export async function render(container) {
     fetchCollection("airline_requests", DEFAULT_EMAIL_REQUESTS)
   ]);
 
-  const activeReqs = requests.filter((r) => r.status !== "종료").slice(0, 4);
-  const recentManuals = manuals.slice(0, 4);
+  const activeReqs = requests.filter((r) => r.status !== "종료").slice(0, 3);
+  const recentManuals = manuals.slice(0, 3);
   const airlineManuals = manuals.filter((m) => m.category === "airline").slice(0, 6);
   const guides = manuals.filter((m) => m.category === "special" || m.category === "manual").slice(0, 5);
 
@@ -69,9 +69,9 @@ export async function render(container) {
     <!-- 클릭 시 열리는 airpulse-db 스케줄 결과 패널 -->
     <section id="hero-schedule-result" class="card hidden" style="margin-bottom:20px;"></section>
 
-    <!-- 하단 3단 카드 그리드 (Prefix / 창고 / 마감 요약 제외) -->
-    <section class="grid-3">
-      <!-- 1열: 항공사 메일 요청 & 최근 공지 -->
+    <!-- 하단 2x2 카드 그리드 (Prefix / 창고 / 마감 요약 제외) -->
+    <section class="grid-2">
+      <!-- 1. 좌상: 항공사 메일 요청 & 최근 공지 -->
       <div class="portal-card">
         <div class="portal-card-head">
           <h3>항공사 메일 요청 · 최근 업데이트</h3>
@@ -93,7 +93,7 @@ export async function render(container) {
         </ul>
       </div>
 
-      <!-- 2열: 주요 외항사 규정 바로가기 -->
+      <!-- 2. 우상: 외항사 핸들링 규정 -->
       <div class="portal-card">
         <div class="portal-card-head">
           <h3>외항사 핸들링 규정</h3>
@@ -109,7 +109,7 @@ export async function render(container) {
         </ul>
       </div>
 
-      <!-- 3열: Loadmaster 핵심 가이드 -->
+      <!-- 3. 좌하: Loadmaster 핵심 가이드 -->
       <div class="portal-card">
         <div class="portal-card-head">
           <h3>Loadmaster 핵심 가이드</h3>
@@ -125,6 +125,40 @@ export async function render(container) {
           <li id="dash-go-loadability">
             <span class="item-title">📐 기종별 특성 · ULD · Loadability 확인</span>
             <span class="item-date">바로가기 →</span>
+          </li>
+        </ul>
+      </div>
+
+      <!-- 4. 우하: 특수화물 · 현장 도구 바로가기 (안 C) -->
+      <div class="portal-card">
+        <div class="portal-card-head">
+          <h3>특수화물 · 현장 도구 바로가기</h3>
+          <button type="button" class="btn-link" id="go-tools">도구 모음</button>
+        </div>
+        <ul class="list-clean">
+          <li id="dash-go-eli">
+            <span class="item-title"><span class="badge badge-temp">특수</span> 리튬 배터리 (ELI / ELM / RLI / RLM) 빠른 조회</span>
+            <span class="item-date">조회 →</span>
+          </li>
+          <li id="dash-go-mag">
+            <span class="item-title"><span class="badge badge-temp">특수</span> 자성물질(MAG) · 방사성(RMD) 특수화물 규정</span>
+            <span class="item-date">조회 →</span>
+          </li>
+          <li id="dash-go-sf">
+            <span class="item-title"><span class="badge badge-code">SF</span> Station File 작성 · 스케줄 조회</span>
+            <span class="item-date">열기 →</span>
+          </li>
+          <li id="dash-go-vinyl">
+            <span class="item-title"><span class="badge badge-cargo">도구</span> 비닐 계산기 (Cover / Base 규격·수량)</span>
+            <span class="item-date">열기 →</span>
+          </li>
+          <li id="dash-go-calc">
+            <span class="item-title"><span class="badge badge-cargo">도구</span> 업무 계산기 (단위 · Zulu · Multi CBM · MU5050)</span>
+            <span class="item-date">열기 →</span>
+          </li>
+          <li id="dash-go-ai">
+            <span class="item-title"><span class="badge badge-active">AI</span> Google Drive PDF 매뉴얼 검색</span>
+            <span class="item-date">검색 →</span>
           </li>
         </ul>
       </div>
@@ -205,7 +239,16 @@ export async function render(container) {
   document.getElementById("go-reqs").onclick = () => navigateTo("manuals", { tab: "requests" });
   document.getElementById("go-airlines").onclick = () => navigateTo("manuals", { tab: "airline" });
   document.getElementById("go-special").onclick = () => navigateTo("manuals", { tab: "special" });
+  document.getElementById("go-tools").onclick = () => navigateTo("tools", { sub: "vinyl" });
   document.getElementById("dash-go-loadability").onclick = () => navigateTo("aircraft", { sub: "loadability" });
+
+  // 4번 카드 바로가기 이벤트
+  document.getElementById("dash-go-eli").onclick = () => navigateTo("manuals", { tab: "all", keyword: "ELI" });
+  document.getElementById("dash-go-mag").onclick = () => navigateTo("manuals", { tab: "special" });
+  document.getElementById("dash-go-sf").onclick = () => navigateTo("station-file", {});
+  document.getElementById("dash-go-vinyl").onclick = () => navigateTo("tools", { sub: "vinyl" });
+  document.getElementById("dash-go-calc").onclick = () => navigateTo("tools", { sub: "calc" });
+  document.getElementById("dash-go-ai").onclick = () => navigateTo("tools", { sub: "ai" });
 
   container.querySelectorAll(".dash-req-item").forEach((el) => {
     el.onclick = () => navigateTo("manuals", { tab: "requests", code: el.dataset.code });

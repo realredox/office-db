@@ -130,7 +130,8 @@ code { background: #E2E8F0; padding: 2px 5px; border-radius: 4px; font-size: 0.9
 .radio-inline { display: inline-flex; align-items: center; gap: 10px; font-size: 12.5px; color: #fff; }
 .radio-inline label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 
-/* 3단 카드 그리드 */
+/* 2x2 및 3단 카드 그리드 */
+.grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
 .portal-card {
   background: #fff; border: 1px solid var(--border-light); border-top: 3px solid var(--navy);
@@ -243,7 +244,7 @@ table.data-table tr:hover td { background: #F8FAFC; }
 
 @media (max-width: 960px) {
   .dark-search-bar { grid-template-columns: 1fr; }
-  .grid-3 { grid-template-columns: 1fr; }
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
   .navy-bar-inner { grid-template-columns: repeat(2, 1fr); }
   .mobile-menu-btn { display: inline-block; }
   .header-nav { display: none; width: 100%; flex-direction: column; align-items: flex-start; padding-top: 10px; }
