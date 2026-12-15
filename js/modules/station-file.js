@@ -311,6 +311,37 @@ function fmtDate15DEC(raw) {
   return s;
 }
 
+// 병합 셀 등으로 헤더와 데이터 열 위치가 1~2칸 어긋난 경우 보정 탐색
+function findNearbyVal(row, targetCol, minCol, maxCol, validator) {
+  if (!row || targetCol < 0) return { col: -1, val: "" };
+  const offsets = [0, -1, 1, -2, 2];
+  for (const off of offsets) {
+    const c = targetCol + off;
+    if (c < minCol || c > maxCol || c >= row.length) continue;
+    const v = String(row[c] ?? "").trim();
+    if (!v) continue;
+    if (!validator || validator(v)) return { col: c, val: v };
+  }
+  return { col: -1, val: "" };
+}
+
+// 상단 메타 라벨(FLIGHT NO., DATE 등)의 우측 또는 아랫행 값 탐색
+function findLabelValue(grid, r, c) {
+  const row = grid[r] || [];
+  for (let cc = c + 1; cc <= Math.min(row.length - 1, c + 8); cc++) {
+    const v = String(row[cc] || "").trim();
+    if (v) return v;
+  }
+  const nextRow = grid[r + 1] || [];
+  for (const cc of [c, c - 1, c + 1, c + 2]) {
+    if (cc >= 0 && cc < nextRow.length) {
+      const v = String(nextRow[cc] || "").trim();
+      if (v) return v;
+    }
+  }
+  return "";
+}
+
 async function ensureXLSX() {
   if (window.XLSX) return window.XLSX;
   await new Promise((resolve, reject) => {
@@ -326,7 +357,6 @@ async function ensureXLSX() {
 async function readFileAsGrid(file) {
   const name = (file.name || "").toLowerCase();
   const buf = await file.arrayBuffer();
-  const textHead = new TextDecoder("utf-8", { fatal: false }).decode(buf.slice(0, 400));
 
   // CSV / TSV / 일반 텍스트
   if (name.endsWith(".csv") || name.endsWith(".txt") || name.endsWith(".tsv")) {
@@ -353,21 +383,18 @@ function parseBulkManifestGrid(grid) {
   let flightNo = "";
   let flightDate = "";
 
-  // 상단 6행에서 FLIGHT NO. / DATE 값 탐색
+  // 상단 8행에서 FLIGHT NO. / DATE 값 탐색 (우측 병합셀 + 아랫행 모두 대응)
   for (let r = 0; r < Math.min(grid.length, 8); r++) {
     const row = grid[r] || [];
     for (let c = 0; c < row.length; c++) {
       const val = String(row[c] || "").trim();
-      if (!flightNo && /^[A-Z0-9]{2}\s*\d{2,4}[A-Z]?$/.test(val) && !/^\d/.test(val.slice(0, 1)) === false) {
-        // 3U 등 숫자 시작 2코드 포함 편명 패턴: 앞 2자 영숫자 + 공백 + 숫자
+      if (!flightNo && /^FLIGHT\s*NO/i.test(val)) {
+        const found = findLabelValue(grid, r, c);
+        if (found) flightNo = normFlt(found);
       }
-      if (/^FLIGHT\s*NO/i.test(val)) {
-        const below = String((grid[r + 1] || [])[c] || "").trim();
-        if (below) flightNo = normFlt(below);
-      }
-      if (/^DATE$/i.test(val)) {
-        const below = String((grid[r + 1] || [])[c] || "").trim();
-        if (below) flightDate = below;
+      if (!flightDate && /^DATE$/i.test(val)) {
+        const found = findLabelValue(grid, r, c);
+        if (found) flightDate = found;
       }
     }
   }
@@ -383,33 +410,65 @@ function parseBulkManifestGrid(grid) {
     const idxWgt = row.findIndex((x) => x === "WGT" || x === "NET WT." || x === "WEIGHT");
     if (idxOrg !== -1 && idxAwb !== -1 && idxPcs !== -1 && idxWgt !== -1) {
       hdrIdx = r;
+      const idxDesc = row.findIndex((x) => x.includes("DESCRIPTION"));
       colMap = {
         org: idxOrg,
         dst: row.indexOf("DST") !== -1 ? row.indexOf("DST") : row.indexOf("DES"),
         awb: idxAwb,
         pcs: idxPcs,
         wgt: idxWgt,
+        desc: idxDesc,
         scc: row.indexOf("SCC") !== -1 ? row.indexOf("SCC") : row.indexOf("SHC")
       };
       break;
     }
   }
 
+  const isNumStr = (v) => /^-?[\d,]+(\.\d+)?$/.test(v);
+  const isAwbStr = (v) => /\d{3}-?\d{7,8}/.test(v);
+  const isIata3 = (v) => /^[A-Z]{3}$/i.test(v);
+
   const items = [];
   if (hdrIdx !== -1) {
     for (let r = hdrIdx + 1; r < grid.length; r++) {
       const row = grid[r] || [];
       const rowJoined = row.join(" ");
-      if (/TOTALS?/i.test(rowJoined)) break;
-      const awb = String(row[colMap.awb] || "").trim();
-      if (!/\d{3}-?\d{7,8}/.test(awb)) continue;
+      if (/\bTOTALS?\b/i.test(rowJoined) && !/SUB\s*TOTAL/i.test(rowJoined)) break;
+      if (/SUB\s*TOTAL/i.test(rowJoined)) continue;
+
+      // 병합셀로 ±1~2칸 밀린 경우도 포함해 AWB 탐색
+      let awbHit = findNearbyVal(row, colMap.awb, Math.max(0, colMap.awb - 2), colMap.pcs - 1, isAwbStr);
+      if (!awbHit.val) {
+        for (let c = 0; c < row.length; c++) {
+          const v = String(row[c] ?? "").trim();
+          if (isAwbStr(v)) {
+            awbHit = { col: c, val: v };
+            break;
+          }
+        }
+      }
+      if (!awbHit.val) continue;
+
+      const orgHit = findNearbyVal(row, colMap.org, 0, awbHit.col - 1, isIata3);
+      const dstHit = colMap.dst >= 0
+        ? findNearbyVal(row, colMap.dst, Math.max(0, orgHit.col + 1), awbHit.col - 1, isIata3)
+        : { col: -1, val: "" };
+
+      const wgtMax = colMap.desc > colMap.wgt ? colMap.desc - 1 : colMap.wgt + 2;
+      const wgtHit = findNearbyVal(row, colMap.wgt, colMap.pcs + 1, wgtMax, isNumStr);
+      const pcsMax = wgtHit.col > 0 ? wgtHit.col - 1 : colMap.wgt - 1;
+      const pcsHit = findNearbyVal(row, colMap.pcs, awbHit.col + 1, pcsMax, isNumStr);
+      const sccHit = colMap.scc >= 0
+        ? findNearbyVal(row, colMap.scc, colMap.wgt + 1, row.length - 1, null)
+        : { col: -1, val: "" };
+
       items.push({
-        org: String(row[colMap.org] || "").trim().toUpperCase(),
-        dst: colMap.dst >= 0 ? String(row[colMap.dst] || "").trim().toUpperCase() : "",
-        awb,
-        pcs: numVal(row[colMap.pcs]),
-        wgt: numVal(row[colMap.wgt]),
-        scc: colMap.scc >= 0 ? String(row[colMap.scc] || "").trim().toUpperCase() : ""
+        org: orgHit.val.toUpperCase(),
+        dst: dstHit.val.toUpperCase(),
+        awb: awbHit.val,
+        pcs: numVal(pcsHit.val),
+        wgt: numVal(wgtHit.val),
+        scc: sccHit.val.toUpperCase()
       });
     }
   }
@@ -439,17 +498,17 @@ function parseUldManifestGrid(grid) {
     const row = grid[r] || [];
     for (let c = 0; c < row.length; c++) {
       const val = String(row[c] || "").trim();
-      if (/FLIGHT\s*NO/i.test(val)) {
-        const below = String((grid[r + 1] || [])[c] || "").trim();
-        if (below) flightNo = normFlt(below);
+      if (!flightNo && /FLIGHT\s*NO/i.test(val)) {
+        const found = findLabelValue(grid, r, c);
+        if (found) flightNo = normFlt(found);
       }
-      if (/^DATE$/i.test(val)) {
-        const below = String((grid[r + 1] || [])[c] || "").trim();
-        if (below) flightDate = below;
+      if (!flightDate && /^DATE$/i.test(val)) {
+        const found = findLabelValue(grid, r, c);
+        if (found) flightDate = found;
       }
-      if (/AIRPORT OF UNLOADING/i.test(val)) {
-        const below = String((grid[r + 1] || [])[c] || "").trim();
-        if (below && /^[A-Z]{3}$/.test(below)) dest = below;
+      if (!dest && /AIRPORT OF UNLOADING/i.test(val)) {
+        const found = findLabelValue(grid, r, c);
+        if (found && /^[A-Z]{3}$/i.test(found)) dest = found.toUpperCase();
       }
       if (!flightNo && /^[A-Z0-9]{2}\s+\d{2,4}[A-Z]?$/i.test(val) && !/ANNEX/i.test(val)) {
         flightNo = normFlt(val);
@@ -476,6 +535,10 @@ function parseUldManifestGrid(grid) {
     }
   }
 
+  const isNumStr = (v) => /^-?[\d,]+(\.\d+)?$/.test(v);
+  const isAwbStr = (v) => /\d{3}-?\d{7,8}/.test(v);
+  const isIata3 = (v) => /^[A-Z]{3}$/i.test(v);
+
   const items = [];
   let currentUld = "BULK";
 
@@ -494,17 +557,30 @@ function parseUldManifestGrid(grid) {
       continue;
     }
 
-    const awb = String(row[colMap.awb] || "").trim();
-    if (!/\d{3}-?\d{7,8}/.test(awb)) continue;
+    const awbHit = findNearbyVal(row, colMap.awb, 0, Math.max(0, colMap.pcs - 1), isAwbStr);
+    if (!awbHit.val) continue;
+
+    const wgtHit = findNearbyVal(row, colMap.wgt, colMap.pcs + 1, row.length - 1, isNumStr);
+    const pcsMax = wgtHit.col > 0 ? wgtHit.col - 1 : colMap.wgt - 1;
+    const pcsHit = findNearbyVal(row, colMap.pcs, awbHit.col + 1, pcsMax, isNumStr);
+    const orgHit = colMap.org >= 0
+      ? findNearbyVal(row, colMap.org, Math.max(0, wgtHit.col + 1), row.length - 1, isIata3)
+      : { col: -1, val: "ICN" };
+    const desHit = colMap.des >= 0
+      ? findNearbyVal(row, colMap.des, Math.max(0, orgHit.col + 1), row.length - 1, isIata3)
+      : { col: -1, val: dest };
+    const sccHit = colMap.scc >= 0
+      ? findNearbyVal(row, colMap.scc, Math.max(0, desHit.col + 1), row.length - 1, null)
+      : { col: -1, val: "" };
 
     items.push({
       uld: currentUld,
-      awb,
-      pcs: numVal(row[colMap.pcs]),
-      wgt: numVal(row[colMap.wgt]),
-      org: colMap.org >= 0 ? String(row[colMap.org] || "").trim().toUpperCase() : "ICN",
-      dst: colMap.des >= 0 ? String(row[colMap.des] || "").trim().toUpperCase() : dest,
-      scc: colMap.scc >= 0 ? String(row[colMap.scc] || "").trim().toUpperCase() : ""
+      awb: awbHit.val,
+      pcs: numVal(pcsHit.val),
+      wgt: numVal(wgtHit.val),
+      org: (orgHit.val || "ICN").toUpperCase(),
+      dst: (desHit.val || dest).toUpperCase(),
+      scc: sccHit.val.toUpperCase()
     });
   }
 
@@ -1357,6 +1433,15 @@ function applyParsedManifest(res, isUld) {
   const items = res.items || [];
   activeStn.manifestItems = items;
 
+  if (items.length === 0) {
+    activeStn.icnCgo = 0;
+    activeStn.tsCgo = 0;
+    activeStn.mfstAwbCount = 0;
+    activeStn.specialLoad = "";
+    alert("MANIFEST에서 AWB 데이터를 찾지 못했습니다. 파일 양식을 확인해 주세요.");
+    return;
+  }
+
   // ORG === ICN (LOCAL) vs ORG !== ICN (T/S) 분리 합산
   let icnWt = 0;
   let tsWt = 0;
@@ -1379,9 +1464,8 @@ function applyParsedManifest(res, isUld) {
   activeStn.mfstAwbCount = uniqueAwbs.size;
   if (!activeStn.dest && dstSet[0]) activeStn.dest = dstSet[0];
   if (dstSet.length > 1 && !activeStn.dest2) activeStn.dest2 = dstSet[1];
-  if (spclSummary.length > 0) activeStn.specialLoad = spclSummary.slice(0, 4).join(" / ");
-  if (items.length === 0 && activeStn.mailWt === 0) activeStn.mode = "NIL";
-  else activeStn.mode = isUld ? "ULD" : "BULK";
+  activeStn.specialLoad = spclSummary.length > 0 ? spclSummary.slice(0, 4).join(" / ") : "";
+  activeStn.mode = isUld ? "ULD" : "BULK";
 }
 
 // =========================================================================
@@ -1412,8 +1496,7 @@ function renderPrintPreview() {
         <col style="width:14%"><col style="width:18%"><col style="width:14%"><col style="width:18%"><col style="width:18%"><col style="width:18%">
       </colgroup>
       <tr>
-        <th colspan="4" class="stn-title-main">OUT- BOUND STN FILE</th>
-        <th colspan="2" style="background:#F8FAFC;">FLT / ${esc(s.flightNo || "-")}</th>
+        <th colspan="6" class="stn-title-main">STATION FILE</th>
       </tr>
       <tr>
         <th>FLT / DATE</th>
@@ -1450,15 +1533,15 @@ function renderPrintPreview() {
     sheet.innerHTML = `
       ${headerHtml}
       <table class="stn-tbl">
-        <tr><th colspan="5" class="stn-sec-title">OAL LOAD</th></tr>
-        <tr><th>DEST</th><th>ICN CGO</th><th>MAIL</th><th>TTL CGO</th><th>T/S CGO</th></tr>
+        <tr><th colspan="6" class="stn-sec-title">OAL LOAD</th></tr>
+        <tr><th>DEST</th><th>ICN CGO</th><th>MAIL</th><th>T/S</th><th>BUP</th><th>TTL</th></tr>
         <tr>
           <td class="stn-ctr"><strong>${esc(s.dest)}</strong></td>
-          <td class="stn-num">0</td><td class="stn-num">0</td><td class="stn-num">0</td><td class="stn-num">0</td>
+          <td class="stn-num">0</td><td class="stn-num">0</td><td class="stn-num">0</td><td class="stn-num">0</td><td class="stn-num">0</td>
         </tr>
-        <tr><th>FFM</th><td colspan="4"></td></tr>
-        <tr><th>DEADLOAD</th><td colspan="4"></td></tr>
-        <tr><td colspan="5" class="stn-nil-box">CGO NIL</td></tr>
+        <tr><th>FFM</th><td colspan="5"></td></tr>
+        <tr><th>DEADLOAD</th><td colspan="5"></td></tr>
+        <tr><td colspan="6" class="stn-nil-box">CGO NIL</td></tr>
       </table>
       <table class="stn-tbl">
         <tr><th colspan="2" class="stn-sec-title">◇ 확인 사항 ◇</th></tr>
@@ -1489,7 +1572,7 @@ function renderPrintPreview() {
       ${headerHtml}
       <table class="stn-tbl">
         <tr><th colspan="6" class="stn-sec-title">OAL LOAD</th></tr>
-        <tr><th>DEST</th><th>CGO OUT</th><th>MAIL</th><th>T/S</th><th>BUP</th><th>TOTAL</th></tr>
+        <tr><th>DEST</th><th>ICN CGO</th><th>MAIL</th><th>T/S</th><th>BUP</th><th>TTL</th></tr>
         <tr>
           <td class="stn-ctr"><strong>${esc(s.dest)}</strong></td>
           <td class="stn-num">${fmtNum(s.icnCgo)}</td>
@@ -1583,7 +1666,6 @@ function renderPrintPreview() {
       else if (w.cont === "BULK" || w.uldNo === "BULK") contCounts.BULK++;
     }
   }
-  const bulkLoadedWt = Math.max(0, ttlAll - sumNet); // BULK 적재분 또는 DIFF
   const uldDiff = wtRows.length > 0 ? (sumNet - ttlAll) : 0;
 
   // 2) 비닐 계산 (STN_VINYL_RULES)
@@ -1625,7 +1707,7 @@ function renderPrintPreview() {
     ${headerHtml}
     <table class="stn-tbl">
       <tr><th colspan="6" class="stn-sec-title">OAL LOAD</th></tr>
-      <tr><th>DEST</th><th>CGO OUT</th><th>MAIL</th><th>T/S</th><th>BUP</th><th>TOTAL</th></tr>
+      <tr><th>DEST</th><th>ICN CGO</th><th>MAIL</th><th>T/S</th><th>BUP</th><th>TTL</th></tr>
       <tr>
         <td class="stn-ctr"><strong>${esc(s.dest)}</strong></td>
         <td class="stn-num">${fmtNum(s.icnCgo)}</td>
