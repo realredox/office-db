@@ -4,16 +4,24 @@ import { DEFAULT_EMAIL_REQUESTS } from "../data-defaults.js";
 import { openModal, closeModal, refreshCurrentRoute } from "../router.js";
 
 let cachedScheduleRows = [];
+let cachedUpdatedAt = "";
 
-// STATION FILE.xlsx CSV 또는 airpulse-db JSON 파싱 공용 함수
+function fmtTime(t) {
+  const s = (t || "").trim();
+  return /^\d{2}:\d{2}:\d{2}$/.test(s) ? s.slice(0, 5) : s;
+}
+
+// STATION FILE.xlsx CSV 또는 airpulse-db JSON(flight_db.json) 파싱 공용 함수
 export function parseScheduleData(rawText) {
   const trimmed = (rawText || "").trim();
   if (!trimmed) return [];
   if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
     const parsed = JSON.parse(trimmed);
-    const arr = Array.isArray(parsed) ? parsed : (parsed.flights || parsed.data || []);
+    cachedUpdatedAt = parsed.updated_at || "";
+    const arr = Array.isArray(parsed) ? parsed : (parsed.records || parsed.flights || parsed.data || []);
     return arr.map((r) => ({
       "일자": r["일자"] || r.date || "",
+      "일자코드": r["일자코드"] || "",
       "항공사코드": r["항공사코드"] || r.airlineCode || r.code || "",
       "항공사명": r["항공사명"] || r.airlineName || "",
       "편명": r["편명"] || r.flightNo || "",
@@ -23,14 +31,16 @@ export function parseScheduleData(rawText) {
       "기종": r["기종"] || r.aircraft || "",
       "출발지": r["출발지"] || r.origin || "ICN",
       "도착지": r["도착지"] || r.dest || "",
-      "STD/A": r["STD/A"] || r.std || "",
-      "ETD/A": r["ETD/A"] || r.etd || "",
-      "ATD/A": r["ATD/A"] || r.atd || "",
+      "STD/A": fmtTime(r["STD/A"] || r.std || ""),
+      "ETD/A": fmtTime(r["ETD/A"] || r.etd || ""),
+      "ATD/A": fmtTime(r["ATD/A"] || r.atd || ""),
       "주기장": r["주기장"] || r.stand || "",
-      "현황": r["현황"] || r.status || ""
+      "현황": r["현황"] || r.status || "",
+      "_is_cs": Boolean(r._is_cs)
     }));
   }
 
+  cachedUpdatedAt = "";
   const lines = trimmed.split(/\r?\n/).filter((l) => l.trim());
   const rows = [];
   for (const line of lines) {
@@ -39,6 +49,7 @@ export function parseScheduleData(rawText) {
     if (cols.length < 11) continue;
     rows.push({
       "일자": (cols[0] || "").trim(),
+      "일자코드": "",
       "항공사코드": (cols[1] || "").trim(),
       "항공사명": (cols[2] || "").trim(),
       "편명": (cols[3] || "").trim(),
@@ -48,26 +59,28 @@ export function parseScheduleData(rawText) {
       "기종": (cols[7] || "").trim(),
       "출발지": (cols[8] || "").trim(),
       "도착지": (cols[9] || "").trim(),
-      "STD/A": (cols[10] || "").trim(),
-      "ETD/A": (cols[11] || "").trim(),
-      "ATD/A": (cols[12] || "").trim(),
+      "STD/A": fmtTime(cols[10] || ""),
+      "ETD/A": fmtTime(cols[11] || ""),
+      "ATD/A": fmtTime(cols[12] || ""),
       "주기장": (cols[13] || "").trim(),
-      "현황": (cols[14] || "").trim()
+      "현황": (cols[14] || "").trim(),
+      "_is_cs": false
     });
   }
   return rows;
 }
 
-export async function loadAirpulseSchedule() {
-  if (cachedScheduleRows.length > 0) return cachedScheduleRows;
+export async function loadAirpulseSchedule(forceRefresh = false) {
+  if (!forceRefresh && cachedScheduleRows.length > 0) return cachedScheduleRows;
   if (!APP_CONFIG.airpulseScheduleUrl) return [];
   try {
-    const res = await fetch(APP_CONFIG.airpulseScheduleUrl);
+    const res = await fetch(APP_CONFIG.airpulseScheduleUrl, { cache: "no-store" });
     if (!res.ok) return [];
     const text = await res.text();
     cachedScheduleRows = parseScheduleData(text);
     return cachedScheduleRows;
-  } catch {
+  } catch (err) {
+    console.error("airpulse-db load error:", err);
     return [];
   }
 }
@@ -102,12 +115,19 @@ export async function render(container, params = {}) {
         <option value="ALL">전체 일자</option>
         <option value="오늘" selected>오늘</option>
         <option value="내일">내일</option>
+        <option value="어제">어제</option>
       </select>
       <select id="sf-type" style="padding:8px; border:1px solid var(--border); border-radius:4px;">
         <option value="ALL">여객 + 화물</option>
         <option value="화물">화물기만</option>
         <option value="여객">여객기만</option>
       </select>
+      <label style="font-size:13px; display:flex; align-items:center; gap:5px; cursor:pointer;">
+        <input type="checkbox" id="sf-outbound-only" checked /> 출발편(수출)만
+      </label>
+      <label style="font-size:13px; display:flex; align-items:center; gap:5px; cursor:pointer;">
+        <input type="checkbox" id="sf-no-cs" checked /> 코드쉐어 제외
+      </label>
       <label style="font-size:13px; display:flex; align-items:center; gap:5px; cursor:pointer;">
         <input type="checkbox" id="sf-foreign-only" checked /> 외항기만 (KE/OZ 제외)
       </label>
@@ -146,7 +166,10 @@ export async function render(container, params = {}) {
 
     <!-- 스케줄 테이블 (STATION FILE.xlsx 1:1 컬럼) -->
     <div class="card">
-      <h4>✈ 운항 스케줄 리스트 (클릭 시 편명 · 날짜 · 시간 자동 입력)</h4>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px; border-bottom:1px solid var(--border-light); padding-bottom:8px;">
+        <h4 style="margin:0; border:none; padding:0;">✈ 운항 스케줄 리스트 (클릭 시 편명 · 날짜 · 시간 자동 입력)</h4>
+        <span id="sf-updated-at" style="font-size:12px; color:var(--text-muted);"></span>
+      </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
@@ -164,18 +187,23 @@ export async function render(container, params = {}) {
   const renderTable = () => {
     const day = document.getElementById("sf-day").value;
     const ftype = document.getElementById("sf-type").value;
+    const outboundOnly = document.getElementById("sf-outbound-only").checked;
+    const noCs = document.getElementById("sf-no-cs").checked;
     const foreignOnly = document.getElementById("sf-foreign-only").checked;
     const kw = document.getElementById("sf-search").value.trim().toLowerCase();
 
     const filtered = cachedScheduleRows.filter((r) => {
       if (day !== "ALL" && !(r["일자"] || "").includes(day)) return false;
       if (ftype !== "ALL" && r["여객/화물"] !== ftype) return false;
+      if (outboundOnly && !["OUTBOUND", "DEP", "출발", ""].includes((r["구분"] || "").toUpperCase())) return false;
+      if (noCs && r._is_cs) return false;
       if (foreignOnly && ["KE", "OZ"].includes((r["항공사코드"] || "").toUpperCase())) return false;
       if (kw && !`${r["항공사코드"]} ${r["항공사명"]} ${r["편명"]} ${r["기종"]} ${r["도착지"]}`.toLowerCase().includes(kw)) return false;
       return true;
     });
 
     document.getElementById("sf-count").textContent = `${filtered.length}편 표시 중 (전체 ${cachedScheduleRows.length}편)`;
+    document.getElementById("sf-updated-at").textContent = cachedUpdatedAt ? `DB 갱신: ${cachedUpdatedAt}` : "";
     const tbody = document.getElementById("sf-schedule-tbody");
     if (filtered.length === 0) {
       tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:24px; color:var(--text-muted);">상단 [airpulse-db 스케줄 가져오기] 또는 [CSV 파일 열기]로 스케줄을 불러오세요.</td></tr>`;
@@ -183,7 +211,7 @@ export async function render(container, params = {}) {
     }
 
     tbody.innerHTML = filtered.slice(0, 200).map((r, idx) => {
-      const sfKey = makeSfKey(r["일자"], r["편명"]);
+      const sfKey = makeSfKey(r["일자코드"] || r["일자"], r["편명"]);
       const hasSaved = savedMap.has(sfKey);
       return `
         <tr>
@@ -215,16 +243,20 @@ export async function render(container, params = {}) {
 
   renderTable();
 
-  ["sf-day", "sf-type", "sf-foreign-only"].forEach((id) => {
+  ["sf-day", "sf-type", "sf-outbound-only", "sf-no-cs", "sf-foreign-only"].forEach((id) => {
     document.getElementById(id).onchange = renderTable;
   });
   document.getElementById("sf-search").oninput = renderTable;
 
   document.getElementById("sf-btn-fetch").onclick = async () => {
-    cachedScheduleRows = [];
-    const rows = await loadAirpulseSchedule();
+    const btn = document.getElementById("sf-btn-fetch");
+    btn.disabled = true;
+    btn.textContent = "불러오는 중...";
+    const rows = await loadAirpulseSchedule(true);
+    btn.disabled = false;
+    btn.textContent = "🔄 airpulse-db 스케줄 가져오기";
     if (rows.length === 0) {
-      alert("airpulse-db에서 데이터를 가져오지 못했습니다. config.js의 airpulseScheduleUrl을 확인하거나 CSV 파일/붙여넣기를 이용해 주세요.");
+      alert("airpulse-db에서 데이터를 가져오지 못했습니다. 버킷 CORS 설정 또는 CSV 파일/붙여넣기를 확인해 주세요.");
     }
     renderTable();
   };
@@ -265,7 +297,8 @@ export async function render(container, params = {}) {
   });
 
   if (params.flight) {
-    openStationEditor(params.flight, savedMap.get(makeSfKey(params.flight["일자"], params.flight["편명"])), emailReqs);
+    const key = makeSfKey(params.flight["일자코드"] || params.flight["일자"], params.flight["편명"]);
+    openStationEditor(params.flight, savedMap.get(key), emailReqs);
   }
 }
 
@@ -276,7 +309,7 @@ function makeSfKey(dateStr, flightNo) {
 function openStationEditor(flightRow, existingSaved, emailReqs) {
   const admin = isAdminUser();
   const data = existingSaved || {
-    id: flightRow ? makeSfKey(flightRow["일자"], flightRow["편명"]) : "",
+    id: flightRow ? makeSfKey(flightRow["일자코드"] || flightRow["일자"], flightRow["편명"]) : "",
     flightDate: flightRow?.["일자"] || new Date().toISOString().slice(0, 10),
     airlineCode: flightRow?.["항공사코드"] || "",
     airlineName: flightRow?.["항공사명"] || "",

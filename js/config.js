@@ -6,7 +6,7 @@ export const APP_CONFIG = {
   adminEmails: ["realredox@gmail.com"],
 
   // airpulse-db 스케줄 데이터 경로 (CSV 또는 JSON 지원)
-  airpulseScheduleUrl: "https://realredox.github.io/airpulse-db/data/schedule.json",
+airpulseScheduleUrl: "https://storage.googleapis.com/airpulse-icn-data-2026/flight_db.json",
 
   // GAS AI PDF 중계기 웹 앱 URL (gas/Code.gs 배포 후 URL 입력)
   gasAiProxyUrl: "",

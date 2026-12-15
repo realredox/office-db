@@ -188,12 +188,14 @@ export async function render(container) {
     box.classList.remove("hidden");
     box.innerHTML = `<p>airpulse-db에서 <strong>${day}</strong> 스케줄을 불러오는 중...</p>`;
 
-    const rows = await loadAirpulseSchedule();
+const rows = await loadAirpulseSchedule();
     const filtered = rows.filter((r) => {
+      const isOutbound = ["OUTBOUND", "DEP", "출발", ""].includes((r.구분 || "").toUpperCase());
+      const isMainOp = !r._is_cs;
       const matchDay = !r.일자 || r.일자.includes(day);
       const matchCode = !codeFilter || (r.항공사코드 || "").toUpperCase().includes(codeFilter) || (r.편명 || "").toUpperCase().includes(codeFilter);
       const matchType = typeFilter === "ALL" || r["여객/화물"] === typeFilter;
-      return matchDay && matchCode && matchType;
+      return isOutbound && isMainOp && matchDay && matchCode && matchType;
     }).slice(0, 40);
 
     box.innerHTML = `
