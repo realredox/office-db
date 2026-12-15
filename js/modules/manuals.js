@@ -36,6 +36,12 @@ export async function render(container, params = {}) {
     return matchCode && matchKw;
   });
 
+  // Notice 탭에서는 전체(종료 포함) 표시, 규정/전체보기 상단 배너에서는 유효한 건만 1줄 요약 표시
+  const activeOnlyRequests = filteredRequests.filter((r) => r.status !== "종료");
+  const isNoticeTab = activeTab === "requests";
+  const bannerRequests = isNoticeTab ? filteredRequests : activeOnlyRequests;
+  const showBanner = (isNoticeTab || activeTab === "airline" || activeTab === "all") && bannerRequests.length > 0;
+
   container.innerHTML = `
     <div class="breadcrumb">홈 / ${TAB_LABELS[activeTab] || "매뉴얼"}</div>
     <div class="page-header">
@@ -58,13 +64,13 @@ export async function render(container, params = {}) {
       <button type="button" class="btn btn-navy" id="btn-m-search">필터 적용</button>
     </div>
 
-    ${(activeTab === "requests" || activeTab === "airline" || activeTab === "all") && filteredRequests.length > 0 ? `
+    ${showBanner ? `
       <div class="alert-banner">
-        <strong>📩 항공사 수시 메일 요청 (${filteredRequests.filter(r => r.status !== "종료").length}건 유효)</strong>
+        <strong>📩 항공사 수시 메일 요청 (${activeOnlyRequests.length}건 유효)</strong>
         <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
-          ${filteredRequests.map((r) => `
+          ${bannerRequests.map((r) => isNoticeTab ? `
             <div style="background:#fff; border:1px solid var(--border-light); padding:10px 12px; border-radius:4px; display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
-              <div>
+              <div style="flex:1; min-width:240px;">
                 <span class="badge badge-code">${r.airlineCode}</span>
                 <span class="badge ${r.status === "진행중" ? "badge-active" : r.status === "기간한정" ? "badge-temp" : "badge-expired"}">${r.status}</span>
                 <strong>${r.title}</strong> <span style="font-size:12px; color:var(--text-muted);">(${r.period || ""})</span>
@@ -76,10 +82,20 @@ export async function render(container, params = {}) {
                   <button type="button" class="btn btn-danger btn-sm btn-del-req" data-id="${r.id}">삭제</button>
                 </div>` : ""}
             </div>
+          ` : `
+            <div style="background:#fff; border:1px solid var(--border-light); padding:8px 12px; border-radius:4px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+              <div style="cursor:pointer; flex:1; min-width:220px;" class="btn-view-req" data-id="${r.id}">
+                <span class="badge badge-code">${r.airlineCode}</span>
+                <span class="badge ${r.status === "진행중" ? "badge-active" : "badge-temp"}">${r.status}</span>
+                <strong>${r.title}</strong>
+                <span style="font-size:12px; color:var(--text-muted);">(${r.period || ""})</span>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm btn-view-req" data-id="${r.id}">내용보기</button>
+            </div>
           `).join("")}
         </div>
       </div>
-    ` : ""}
+    ` : (isNoticeTab ? `<div class="card">조건에 맞는 항공사 메일 요청이 없습니다.</div>` : "")}
 
     ${activeTab !== "requests" ? `
       <div style="display:flex; flex-direction:column; gap:10px;">
@@ -109,15 +125,18 @@ export async function render(container, params = {}) {
   container.querySelectorAll("[data-mtab]").forEach((b) => {
     b.onclick = () => render(container, { ...params, tab: b.dataset.mtab });
   });
-  document.getElementById("btn-m-search").onclick = () => {
+  const applyFilter = () => {
     render(container, {
       tab: activeTab,
       code: document.getElementById("m-filter-code").value.trim(),
       keyword: document.getElementById("m-filter-kw").value.trim()
     });
   };
+  document.getElementById("btn-m-search").onclick = applyFilter;
+  document.getElementById("m-filter-code").addEventListener("keydown", (e) => { if (e.key === "Enter") applyFilter(); });
+  document.getElementById("m-filter-kw").addEventListener("keydown", (e) => { if (e.key === "Enter") applyFilter(); });
 
-  // 상세 보기
+  // 매뉴얼 상세 보기
   const openManualDetail = (m) => {
     openModal(`[${m.airlineCode || "ALL"}] ${m.title}`, `
       <p style="color:var(--text-muted); font-size:12.5px; margin-top:0;">최종 수정: ${m.updatedAt || "-"}</p>
@@ -127,10 +146,29 @@ export async function render(container, params = {}) {
     `);
   };
 
+  // 메일 요청 상세 보기 (규정/전체보기 배너에서 클릭 시)
+  const openRequestDetail = (r) => {
+    openModal(`[${r.airlineCode}] ${r.title}`, `
+      <div style="display:flex; gap:8px; align-items:center; margin-bottom:12px; font-size:12.5px; color:var(--text-muted);">
+        <span class="badge ${r.status === "진행중" ? "badge-active" : r.status === "기간한정" ? "badge-temp" : "badge-expired"}">${r.status}</span>
+        <span>적용 기간: ${r.period || "-"}</span>
+        <span>· 수정일: ${r.updatedAt || "-"}</span>
+      </div>
+      <div style="white-space:pre-line; line-height:1.65;">${r.content}</div>
+    `);
+  };
+
   container.querySelectorAll(".btn-view-manual").forEach((el) => {
     el.onclick = () => {
       const m = manuals.find((item) => item.id === el.dataset.id);
       if (m) openManualDetail(m);
+    };
+  });
+
+  container.querySelectorAll(".btn-view-req").forEach((el) => {
+    el.onclick = () => {
+      const r = requests.find((item) => item.id === el.dataset.id);
+      if (r) openRequestDetail(r);
     };
   });
 
