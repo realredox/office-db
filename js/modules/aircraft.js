@@ -10,6 +10,18 @@ function esc(v) {
     .replace(/"/g, "&quot;");
 }
 
+function renderImgWithFallback(src, alt, cls, fallbackHtml, displayMode = "inline-block") {
+  const s = String(src || "").trim();
+  if (!s) return fallbackHtml;
+  const jpg = /\.png$/i.test(s) ? s.replace(/\.png$/i, ".jpg") : "";
+  const jpeg = /\.png$/i.test(s) ? s.replace(/\.png$/i, ".jpeg") : "";
+  const onerr = jpg
+    ? `if(!this.dataset.f){this.dataset.f='1';this.src='${esc(jpg)}';}else if(this.dataset.f==='1'){this.dataset.f='2';this.src='${esc(jpeg)}';}else{this.style.display='none';this.nextElementSibling.style.display='${displayMode}';}`
+    : `this.style.display='none';this.nextElementSibling.style.display='${displayMode}';`;
+  const spanStyle = displayMode === "block" ? "display:none; width:100%;" : "display:none;";
+  return `<img src="${esc(s)}" alt="${esc(alt)}" class="${cls}" onerror="${onerr}" /><span style="${spanStyle}">${fallbackHtml}</span>`;
+}
+
 // =========================================================================
 // 1. 화물기 상세 제원 & 배치 데이터 (B747-8F / B747-400ERF / B777F)
 // =========================================================================
@@ -61,8 +73,8 @@ const FREIGHTER_DATA = {
       ]
     },
     contours: [
-      { key: "A1", title: "A1", desc: "A1, 1 Position", dims: { w: "125 IN.", h: "96 IN.", side: "35 IN.", top: "48 IN.", sub: "POSITION A1\nSIZE CODE M VOLUME = 540 FT³" }, shape: "noseA1" },
-      { key: "A2", title: "A2", desc: "A2, 1 Position", dims: { w: "125 IN.", h: "96 IN.", side: "29 IN.", top: "15.5 IN.", sub: "POSITION A2\nSIZE CODE M VOLUME = 607 FT³" }, shape: "noseA2" },
+      { key: "A1", title: "A1", desc: "A1, 1 Position", dims: { w: "125 IN.", h: "96 IN.", side: "35 IN.", top: "48 IN." }, shape: "noseA1" },
+      { key: "A2", title: "A2", desc: "A2, 1 Position", dims: { w: "125 IN.", h: "96 IN.", side: "29 IN.", top: "15.5 IN." }, shape: "noseA2" },
       { key: "NCD", title: "NCD", desc: "B1 ~ DL/DR, 5 Positions", dims: { w: "125.0 IN.", d: "96.0 IN.", h: "96.0 IN." }, shape: "boxNcd" },
       { key: "SCD", title: "SCD", desc: "EL/ER ~ X, 27 Positions", dims: { w: "125.0 IN.", d: "96.0 IN.", h: "118.0 IN.", side: "96.0 IN.", top: "30.5 IN." }, shape: "boxScd" }
     ]
@@ -114,8 +126,8 @@ const FREIGHTER_DATA = {
       ]
     },
     contours: [
-      { key: "A1", title: "A1", desc: "A1, 1 Position", dims: { w: "125 IN.", h: "96 IN.", side: "35 IN.", top: "48 IN.", sub: "POSITION 1A (A1)\nSIZE CODE A = 495 FT³ / M = 540 FT³" }, shape: "noseA1" },
-      { key: "A2", title: "A2", desc: "A2, 1 Position", dims: { w: "125 IN.", h: "96 IN.", side: "29 IN.", top: "15.5 IN.", sub: "POSITION 2A (A2)\nSIZE CODE A = 556 FT³ / M = 607 FT³" }, shape: "noseA2" },
+      { key: "A1", title: "A1", desc: "A1, 1 Position", dims: { w: "125 IN.", h: "96 IN.", side: "35 IN.", top: "48 IN." }, shape: "noseA1" },
+      { key: "A2", title: "A2", desc: "A2, 1 Position", dims: { w: "125 IN.", h: "96 IN.", side: "29 IN.", top: "15.5 IN." }, shape: "noseA2" },
       { key: "NCD", title: "NCD", desc: "B1 ~ DL/DR, 5 Positions", dims: { w: "125.0 IN.", d: "96.0 IN.", h: "96.0 IN." }, shape: "boxNcd" },
       { key: "SCD", title: "SCD", desc: "EL/ER ~ T, 23 Positions", dims: { w: "125.0 IN.", d: "96.0 IN.", h: "118.0 IN.", side: "96.0 IN.", top: "30.5 IN." }, shape: "boxScd" }
     ]
@@ -274,22 +286,18 @@ const PAX_DATA = {
 };
 
 // =========================================================================
-// 3. 내장 SVG 도면 & 썸네일 렌더러 (이미지 파일 없을 때 깨짐 없이 즉시 렌더링)
+// 3. 내장 SVG 도면 & 썸네일 렌더러
 // =========================================================================
 function svgFreighterThumb(model) {
   const isQuad = model.includes("747");
   return `
     <svg viewBox="0 0 360 115" class="ac-svg-thumb">
       <rect width="360" height="115" fill="#F8FAFC" rx="6"/>
-      <!-- 꼬리 날개 -->
       <polygon points="34,70 18,22 46,22 68,66" fill="#0082BA"/>
       <circle cx="38" cy="43" r="9" fill="#fff" opacity="0.9"/>
-      <!-- 동체 -->
       <path d="M50,62 Q40,74 68,78 L302,78 Q342,76 346,66 Q342,56 306,54 L268,54 ${isQuad ? "Q254,36 226,38 L108,42" : "L86,54"} L50,62 Z" fill="#0095D9" stroke="#00256C" stroke-width="1.5"/>
       <path d="M62,72 L338,72 Q332,78 302,78 L68,78 Z" fill="#E2E8F0"/>
-      <!-- 조종석 창 -->
       <path d="M312,56 L326,57 L328,61 L312,61 Z" fill="#0F172A"/>
-      <!-- 주 날개 & 엔진 -->
       <polygon points="150,72 215,72 195,90 135,90" fill="#94A3B8" stroke="#475569" stroke-width="1"/>
       <ellipse cx="182" cy="88" rx="14" ry="5.5" fill="#00256C"/>
       ${isQuad ? `<ellipse cx="152" cy="91" rx="12" ry="5" fill="#00256C"/>` : ""}
@@ -302,23 +310,18 @@ function svgCargoCompartments(d) {
   const is747 = d.hasNose;
   return `
     <svg viewBox="0 0 760 220" class="ac-svg-diagram">
-      <!-- 동체 외곽 -->
       <path d="M60,145 Q42,135 55,118 ${is747 ? "Q85,84 140,80 L195,80 Q222,82 242,102" : "Q78,94 125,94"} L590,94 L665,24 L695,24 L658,96 Q692,102 708,116 L660,136 L615,152 L90,152 Q68,152 60,145 Z" fill="#fff" stroke="#334155" stroke-width="1.4"/>
       ${is747 ? `<rect x="122" y="88" width="44" height="14" fill="none" stroke="#475569" stroke-width="1"/>` : ""}
-      <!-- MAIN DECK CARGO HOLD -->
       <rect x="85" y="108" width="485" height="22" fill="#F8FAFC" stroke="#1E293B" stroke-width="1.2"/>
       <text x="328" y="123" text-anchor="middle" font-size="11" font-weight="700" fill="#0F172A">MAIN DECK CARGO HOLD</text>
-      <!-- FWD CARGO HOLD -->
       <rect x="135" y="134" width="165" height="14" fill="#F1F5F9" stroke="#1E293B" stroke-width="1.1"/>
       <line x1="215" y1="141" x2="215" y2="185" stroke="#1E293B" stroke-width="1"/>
       <circle cx="215" cy="141" r="2.2" fill="#1E293B"/>
       <text x="215" y="198" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">FORWARD CARGO HOLD</text>
-      <!-- AFT CARGO HOLD -->
       <rect x="380" y="134" width="140" height="14" fill="#F1F5F9" stroke="#1E293B" stroke-width="1.1"/>
       <line x1="450" y1="141" x2="450" y2="56" stroke="#1E293B" stroke-width="1"/>
       <circle cx="450" cy="141" r="2.2" fill="#1E293B"/>
       <text x="450" y="42" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">AFT CARGO HOLD</text>
-      <!-- BULK CARGO HOLD -->
       <polygon points="526,134 570,134 558,148 526,148" fill="#E2E8F0" stroke="#1E293B" stroke-width="1.1"/>
       <line x1="546" y1="141" x2="546" y2="56" stroke="#1E293B" stroke-width="1"/>
       <circle cx="546" cy="141" r="2.2" fill="#1E293B"/>
@@ -375,7 +378,6 @@ function svgMainDeck(d) {
 
 function svgLowerDeck(cfg, isPax = false) {
   if (cfg.narrowBody) {
-    // A321-NEO/CEO 전용
     const drawSingle = (arr, x0, y0, actIdx = -1) => arr.map((lbl, i) => {
       const x = x0 + i * 28;
       const isAct = i === actIdx;
@@ -399,7 +401,6 @@ function svgLowerDeck(cfg, isPax = false) {
     `;
   }
 
-  // Widebody (화물기 Lower Deck 또는 여객기)
   const fwdTop = cfg.fwdTop || (cfg.fwdLabels || Array.from({ length: cfg.fwdCount || 8 }, (_, i) => `${i + 1}R`));
   const fwdBot = cfg.fwdBot || (cfg.fwdLabels || Array.from({ length: cfg.fwdCount || 8 }, (_, i) => `${i + 1}L`));
   const aftTop = cfg.aftTop || (cfg.aftLabels || Array.from({ length: cfg.aftCount || 6 }, (_, i) => `${i + 1}R`));
@@ -435,7 +436,6 @@ function svgLowerDeck(cfg, isPax = false) {
 
   return `
     <svg viewBox="0 0 720 196" class="ac-svg-diagram">
-      <!-- 상단: Container (LD3) -->
       <path d="M40,46 Q68,16 140,16 L595,16 Q655,20 672,46 Q655,72 595,76 L140,76 Q68,76 40,46 Z" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.4"/>
       <text x="92" y="42" text-anchor="middle" font-size="8.5" font-weight="700">SIZE CODES</text>
       <text x="92" y="54" text-anchor="middle" font-size="8.5" font-weight="700">K, L &amp; P</text>
@@ -447,7 +447,6 @@ function svgLowerDeck(cfg, isPax = false) {
       <text x="245" y="96" text-anchor="middle" font-size="11" font-weight="800" fill="#0F172A">FORWARD CARGO HOLD</text>
       <text x="500" y="96" text-anchor="middle" font-size="11" font-weight="800" fill="#0F172A">AFT CARGO HOLD</text>
 
-      <!-- 하단: Pallet -->
       <path d="M40,144 Q68,114 140,114 L595,114 Q655,118 672,144 Q655,170 595,174 L140,174 Q68,174 40,144 Z" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.4"/>
       ${palLblLines.map((ln, idx) => `<text x="92" y="${138 + idx * 11}" text-anchor="middle" font-size="8" font-weight="700">${esc(ln)}</text>`).join("")}
       ${drawPals(cfg.fwdPal, 145, 200, 127)}
@@ -512,8 +511,7 @@ function renderFreighterBody(d, idx) {
     <div class="ac-detail-sec-title">기본정보</div>
     <div class="ac-basic-grid">
       <div class="ac-photo-box">
-        <img src="${esc(d.img)}" alt="${esc(d.title)}" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" />
-        <div style="display:none; width:100%;">${svgFreighterThumb(d.title)}</div>
+        ${renderImgWithFallback(d.img, d.title, "", svgFreighterThumb(d.title), "block")}
       </div>
       <div class="ac-spec-table-wrap">
         <table class="ac-spec-tbl">
@@ -759,7 +757,7 @@ export async function render(container, params = {}) {
           : pData
           ? renderPaxBody(pData)
           : `
-            ${a.imageUrl ? `<div style="margin-bottom:10px;"><img src="${esc(a.imageUrl)}" alt="${esc(a.model)}" style="max-width:100%; border-radius:4px;" /></div>` : ""}
+            ${a.imageUrl ? `<div style="margin-bottom:10px;">${renderImgWithFallback(a.imageUrl, a.model, "", "", "block")}</div>` : ""}
             <p style="margin-top:0;"><strong>제원 / 도어 / 홀드:</strong> ${esc(a.specs)}</p>
             <p style="margin-bottom:8px; white-space:pre-line;"><strong>조업 유의사항:</strong> ${esc(a.notes || "-")}</p>
           `;
@@ -842,9 +840,9 @@ export async function render(container, params = {}) {
               <tbody>
                 <tr>
                   <th>Photo</th>
-                  <td style="text-align:center;"><img src="images/uld/rkn.png" alt="RKN(T)" class="uld-photo-img" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-block'"/><span style="display:none">${svgUldThumb("rkn", "RKN")}</span></td>
-                  <td style="text-align:center;"><img src="images/uld/rkn.png" alt="RKN(NT)" class="uld-photo-img" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-block'"/><span style="display:none">${svgUldThumb("rkn", "RKN")}</span></td>
-                  <td style="text-align:center;"><img src="images/uld/rap.png" alt="RAP(NT)" class="uld-photo-img" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-block'"/><span style="display:none">${svgUldThumb("rap", "RAP")}</span></td>
+                  <td style="text-align:center;">${renderImgWithFallback("images/uld/rkn.png", "RKN(T)", "uld-photo-img", svgUldThumb("rkn", "RKN"))}</td>
+                  <td style="text-align:center;">${renderImgWithFallback("images/uld/rkn.png", "RKN(NT)", "uld-photo-img", svgUldThumb("rkn", "RKN"))}</td>
+                  <td style="text-align:center;">${renderImgWithFallback("images/uld/rap.png", "RAP(NT)", "uld-photo-img", svgUldThumb("rap", "RAP"))}</td>
                 </tr>
                 <tr><th>External Size (L/W/H)</th><td style="text-align:center;">61.5 x 60.4 x 64 inch</td><td style="text-align:center;">61.5 x 60.4 x 64 inch</td><td style="text-align:center;">88 x 125 x 64 inch</td></tr>
                 <tr><th>Tare / Pivot WT</th><td style="text-align:center;">278 kg / 755 kg</td><td style="text-align:center;">260 kg / 755 kg</td><td style="text-align:center;">485 kg / 1,650 kg</td></tr>
@@ -908,7 +906,7 @@ export async function render(container, params = {}) {
                 return `
                   <tr>
                     <td style="text-align:center;">
-                      ${imgSrc ? `<img src="${esc(imgSrc)}" alt="${esc(u.code)}" class="uld-photo-img" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-block'" /><span style="display:none">${svgUldThumb(u.iconKey, u.code)}</span>` : svgUldThumb(u.iconKey, u.code)}
+                      ${renderImgWithFallback(imgSrc, u.code, "uld-photo-img", svgUldThumb(u.iconKey, u.code))}
                       <div style="margin-top:4px;"><strong>${esc(u.code)}</strong></div>
                     </td>
                     <td style="text-align:center; white-space:pre-line;">${esc(u.maxCapacity)}</td>
@@ -1020,7 +1018,7 @@ function openAcForm(existing, defaultType = "화물기") {
         </select>
       </div>
       <div class="form-group"><label>기종명</label><input type="text" id="acf-model" value="${esc(existing?.model || "")}" required /></div>
-      <div class="form-group"><label>이미지 경로 / URL (선택, 예: images/aircraft/b747-8f.png)</label><input type="text" id="acf-img" value="${esc(existing?.imageUrl || "")}" /></div>
+      <div class="form-group"><label>이미지 경로 / URL (선택, 예: images/aircraft/b747-8f.jpg)</label><input type="text" id="acf-img" value="${esc(existing?.imageUrl || "")}" /></div>
       <div class="form-group"><label>제원 / 도어 / 홀드</label><textarea id="acf-specs" required>${esc(existing?.specs || "")}</textarea></div>
       <div class="form-group"><label>조업 유의사항</label><textarea id="acf-notes">${esc(existing?.notes || "")}</textarea></div>
       <button type="submit" class="btn btn-sky">저장</button>
@@ -1052,7 +1050,7 @@ function openUldForm(existing, defaultCat = "컨테이너") {
         </select>
       </div>
       <div class="form-group"><label>ULD Type (IATA Code)</label><input type="text" id="uf-code" value="${esc(existing?.code || "")}" required /></div>
-      <div class="form-group"><label>이미지 경로 / URL (선택, 예: images/uld/ake.png)</label><input type="text" id="uf-img" value="${esc(existing?.imageUrl || "")}" /></div>
+      <div class="form-group"><label>이미지 경로 / URL (선택, 예: images/uld/ake.jpg)</label><input type="text" id="uf-img" value="${esc(existing?.imageUrl || "")}" /></div>
       <div class="form-group"><label>Max Capacity (Tare Weight)</label><input type="text" id="uf-cap" value="${esc(existing?.maxCapacity || "")}" required /></div>
       <div class="form-group"><label>Dimension (Inch)</label><input type="text" id="uf-in" value="${esc(existing?.dimInch || "")}" required /></div>
       <div class="form-group"><label>Dimension (cm)</label><input type="text" id="uf-cm" value="${esc(existing?.dimCm || "")}" /></div>
