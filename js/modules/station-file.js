@@ -670,7 +670,7 @@ function parseBuildupGrid(grid) {
 }
 
 // =========================================================================
-// 4. 스케줄 데이터 파싱 · IN/B↔OUT/B 등록기호 매칭 · 스마트 검색
+// 4. 스케줄 데이터 파싱 · IN/B↔OUT/B 등록기호 매칭 · 시간정렬 · 스마트검색
 // =========================================================================
 export function parseScheduleData(rawText) {
   const trimmed = (rawText || "").trim();
@@ -753,13 +753,29 @@ function getRowDateDayNumber(r) {
     const d = parseInt(dc.slice(6, 8), 10);
     return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
   }
+  const kst = new Date(Date.now() + 9 * 3600000);
+  const kstToday = Math.floor(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate()) / 86400000);
+
   const dStr = String(r["일자"] || "");
-  if (dStr.includes("어제")) return -1;
-  if (dStr.includes("오늘")) return 0;
-  if (dStr.includes("내일")) return 1;
+  if (dStr.includes("어제")) return kstToday - 1;
+  if (dStr.includes("오늘")) return kstToday;
+  if (dStr.includes("내일")) return kstToday + 1;
+  const plusM = dStr.match(/\+(\d+)\s*일/);
+  if (plusM) return kstToday + parseInt(plusM[1], 10);
+  const minusM = dStr.match(/-(\d+)\s*일/);
+  if (minusM) return kstToday - parseInt(minusM[1], 10);
+
   const md = dStr.match(/(\d{1,2})\/(\d{1,2})/);
-  if (md) return parseInt(md[1], 10) * 31 + parseInt(md[2], 10);
-  return 0;
+  if (md) {
+    const m = parseInt(md[1], 10);
+    const d = parseInt(md[2], 10);
+    let y = kst.getUTCFullYear();
+    const curM = kst.getUTCMonth() + 1;
+    if (curM === 12 && m === 1) y += 1;
+    else if (curM === 1 && m === 12) y -= 1;
+    return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+  }
+  return kstToday;
 }
 
 function getRowSortMinutes(r) {
@@ -780,11 +796,9 @@ function isOutboundRow(r) {
   return b === "OUTBOUND" || b === "DEP" || b === "출발" || b === "";
 }
 
-function buildInboundMapByReg(rows, noCs) {
+function buildInboundMapByReg(inboundRows) {
   const map = new Map();
-  for (const r of rows) {
-    if (!isInboundRow(r)) continue;
-    if (noCs && r._is_cs) continue;
+  for (const r of inboundRows) {
     const reg = (r["등록기호"] || "").trim().toUpperCase();
     if (!reg || reg === "-") continue;
     if (!map.has(reg)) map.set(reg, []);
@@ -812,7 +826,7 @@ function findMatchingInbound(outRow, inboundByReg) {
   return best;
 }
 
-// 스마트 검색 (예: c8 입력 시 sc8004 제외하고 C87117만 매칭)
+// 스마트 검색 (c8 → C87117만 / tk → TKS 공항 오탐 방지)
 function matchRowKeyword(r, kw) {
   if (!r || !kw) return false;
   const code = (r["항공사코드"] || "").toLowerCase().trim();
@@ -826,8 +840,10 @@ function matchRowKeyword(r, kw) {
   if (code && (code === kw || (kw.length === 1 && code.startsWith(kw)))) return true;
   if (flt.startsWith(kw)) return true;
   if (/^\d+$/.test(kw) && fltSuffix.includes(kw)) return true;
-  if (reg && (kw.length <= 2 ? reg.startsWith(kw) : reg.includes(kw))) return true;
-  if (dst.includes(kw) || org.includes(kw) || ac.includes(kw)) return true;
+  if (reg && reg !== "-" && (kw.length <= 2 ? reg.startsWith(kw) : reg.includes(kw))) return true;
+  if (org === kw || dst === kw) return true;
+  if (kw.length >= 2 && ac.startsWith(kw)) return true;
+  if (kw.length >= 3 && (ac.includes(kw) || org.includes(kw) || dst.includes(kw))) return true;
   return false;
 }
 
@@ -840,7 +856,7 @@ function createDefaultState() {
   const d15 = `${String(today.getDate()).padStart(2, "0")}${months[today.getMonth()]}`;
   return {
     id: "",
-    mode: "BULK", // NIL | BULK | ULD
+    mode: "BULK",
     weather: "일반",
     airlineCode: "",
     airlineName: "",
@@ -925,18 +941,18 @@ export async function render(container, params = {}) {
       <label style="font-size:13px; display:flex; align-items:center; gap:5px; cursor:pointer;">
         <input type="checkbox" id="sf-foreign-only" checked /> 외항기만 (KE 제외)
       </label>
-      <input type="text" id="sf-search" placeholder="편명(예: C8, 8004) / 등록기호 / 기종 / 목적지 검색" style="flex:1; min-width:210px; padding:8px; border:1px solid var(--border); border-radius:4px;" />
+      <input type="text" id="sf-search" placeholder="편명(예: C8, TK, 8004) / 등록기호 / 기종 / 목적지 검색" style="flex:1; min-width:210px; padding:8px; border:1px solid var(--border); border-radius:4px;" />
       <span id="sf-count" style="font-size:12.5px; color:var(--text-muted);"></span>
     </div>
 
-    <!-- 스케줄 테이블 (좌: IN/B, 우: OUT/B, 등록기호 1:1 매칭) -->
+    <!-- 스케줄 테이블 (좌: IN/B, 우: OUT/B, 등록기호 1:1 매칭 + 단독 편 모두 날짜/시간순 표시) -->
     <div class="card" style="margin-bottom:18px;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; border-bottom:1px solid var(--border-light); padding-bottom:8px;">
-        <h4 style="margin:0; border:none; padding:0;">✈ 운항 스케줄 리스트 (좌: IN/B ↔ 우: OUT/B 등록기호 매칭 · OUT/B [작성] 클릭 시 자동 입력)</h4>
+        <h4 style="margin:0; border:none; padding:0;">✈ 운항 스케줄 리스트 (좌: IN/B ↔ 우: OUT/B 등록기호 매칭 · 시간순 · OUT/B [작성] 클릭 시 자동 입력)</h4>
         <span id="sf-updated-at" style="font-size:12px; color:var(--text-muted);"></span>
       </div>
       <div class="table-wrap sf-schedule-wrap">
-        <table class="data-table" style="font-size:12px; white-space:nowrap;">
+        <table class="data-table sf-split-table" style="font-size:12px; white-space:nowrap;">
           <thead>
             <tr>
               <th colspan="7" style="background:#EEF2FF; color:#1E3A8A; text-align:center; border-right:2px solid #94A3B8;">IN / B (입항)</th>
@@ -996,7 +1012,6 @@ export async function render(container, params = {}) {
       </div>`}
     </div>
 
-    <!-- STATION FILE 통합 작업대 & 실시간 인쇄 미리보기 -->
     <div class="card" id="sf-workbench"></div>
   `;
 
@@ -1007,31 +1022,63 @@ export async function render(container, params = {}) {
     const foreignOnly = document.getElementById("sf-foreign-only").checked;
     const kw = document.getElementById("sf-search").value.trim().toLowerCase().replace(/\s+/g, "");
 
-    const inboundByReg = buildInboundMapByReg(cachedScheduleRows, noCs);
-
-    const outbounds = cachedScheduleRows.filter((r) => {
-      if (!isOutboundRow(r)) return false;
-      if (day !== "ALL" && !(r["일자"] || "").includes(day)) return false;
+    const baseFilter = (r) => {
       if (ftype !== "ALL" && r["여객/화물"] !== ftype) return false;
       if (noCs && r._is_cs) return false;
       if (foreignOnly && (r["항공사코드"] || "").toUpperCase() === "KE") return false;
       return true;
+    };
+
+    const inboundPool = cachedScheduleRows.filter((r) => isInboundRow(r) && baseFilter(r));
+    const inboundByReg = buildInboundMapByReg(inboundPool);
+    const matchedInSet = new Set();
+
+    const outboundsAll = cachedScheduleRows.filter((r) => isOutboundRow(r) && baseFilter(r));
+    const rowsPaired = [];
+
+    for (const outRow of outboundsAll) {
+      const inRow = findMatchingInbound(outRow, inboundByReg);
+      if (inRow) matchedInSet.add(inRow);
+      rowsPaired.push({ inRow, outRow });
+    }
+
+    // 매칭되지 않은 단독 IN/B (등록기호 없거나 매칭되는 OUT/B 없는 편)도 모두 포함
+    for (const inRow of inboundPool) {
+      if (!matchedInSet.has(inRow)) {
+        rowsPaired.push({ inRow, outRow: null });
+      }
+    }
+
+    const filteredPairs = rowsPaired.filter(({ inRow, outRow }) => {
+      if (day !== "ALL") {
+        const matchOutDay = outRow && (outRow["일자"] || "").includes(day);
+        const matchInDay = inRow && (inRow["일자"] || "").includes(day);
+        if (!matchOutDay && !matchInDay) return false;
+      }
+      if (kw) {
+        if (!matchRowKeyword(outRow, kw) && !matchRowKeyword(inRow, kw)) return false;
+      }
+      return true;
     });
 
-    const paired = outbounds
-      .map((outRow) => ({
-        inRow: findMatchingInbound(outRow, inboundByReg),
-        outRow
-      }))
-      .filter(({ inRow, outRow }) => {
-        if (!kw) return true;
-        return matchRowKeyword(outRow, kw) || matchRowKeyword(inRow, kw);
-      });
+    // 날짜 + 시간 순 오름차순 정렬
+    filteredPairs.sort((a, b) => {
+      const getPairMin = (p) => {
+        if (day !== "ALL") {
+          if (p.outRow && (p.outRow["일자"] || "").includes(day)) return getRowSortMinutes(p.outRow);
+          if (p.inRow && (p.inRow["일자"] || "").includes(day)) return getRowSortMinutes(p.inRow);
+        }
+        return p.outRow ? getRowSortMinutes(p.outRow) : getRowSortMinutes(p.inRow);
+      };
+      return getPairMin(a) - getPairMin(b);
+    });
 
-    document.getElementById("sf-count").textContent = `출항 ${paired.length}편 표시 중 (전체 DB ${cachedScheduleRows.length}편)`;
+    const outCnt = filteredPairs.filter((p) => p.outRow).length;
+    const inOnlyCnt = filteredPairs.filter((p) => !p.outRow).length;
+    document.getElementById("sf-count").textContent = `${filteredPairs.length}행 표시 중 (출항 ${outCnt} · 단독입항 ${inOnlyCnt} / 전체 DB ${cachedScheduleRows.length}편)`;
     document.getElementById("sf-updated-at").textContent = cachedUpdatedAt ? `DB 갱신: ${cachedUpdatedAt}` : "";
     const tbody = document.getElementById("sf-schedule-tbody");
-    if (paired.length === 0) {
+    if (filteredPairs.length === 0) {
       tbody.innerHTML = `<tr><td colspan="16" style="text-align:center; padding:24px; color:var(--text-muted);">상단 [airpulse-db 스케줄 가져오기] 또는 [CSV 파일 열기]로 스케줄을 불러오세요.</td></tr>`;
       return;
     }
@@ -1042,10 +1089,10 @@ export async function render(container, params = {}) {
       return (t2 && t2 !== t1) ? `${esc(a)} <span style="color:#0284C7;">(${esc(t2)})</span>` : esc(a);
     };
 
-    tbody.innerHTML = paired.slice(0, 300).map(({ inRow, outRow }, idx) => {
-      const sfKey = makeSfKey(outRow["일자코드"] || outRow["일자"], outRow["편명"]);
-      const hasSaved = savedMap.has(sfKey);
-      const reg = (outRow["등록기호"] || "-").toUpperCase();
+    tbody.innerHTML = filteredPairs.slice(0, 400).map(({ inRow, outRow }, idx) => {
+      const sfKey = outRow ? makeSfKey(outRow["일자코드"] || outRow["일자"], outRow["편명"]) : "";
+      const hasSaved = sfKey && savedMap.has(sfKey);
+      const reg = ((outRow && outRow["등록기호"]) || (inRow && inRow["등록기호"]) || "-").toUpperCase();
 
       return `
         <tr>
@@ -1059,17 +1106,19 @@ export async function render(container, params = {}) {
 
           <td style="text-align:center; font-weight:700; background:#F8FAFC; border-right:2px solid #CBD5E1;">${esc(reg)}</td>
 
-          <td>${esc(outRow["일자"])}</td>
-          <td><strong>${esc(outRow["편명"])}</strong></td>
-          <td>${esc(outRow["기종"] || "-")}</td>
-          <td>${esc(outRow["출발지"])}→${esc(outRow["도착지"])}</td>
-          <td>${fmtTmPair(outRow["STD/A"], outRow["ETD/A"])}</td>
-          <td>${esc(outRow["주기장"] || "-")}</td>
-          <td>${fmtStatus(outRow["현황"])}</td>
+          <td>${outRow ? esc(outRow["일자"]) : "-"}</td>
+          <td>${outRow ? `<strong>${esc(outRow["편명"])}</strong>` : "-"}</td>
+          <td>${outRow ? esc(outRow["기종"] || "-") : "-"}</td>
+          <td>${outRow ? `${esc(outRow["출발지"])}→${esc(outRow["도착지"])}` : "-"}</td>
+          <td>${outRow ? fmtTmPair(outRow["STD/A"], outRow["ETD/A"]) : "-"}</td>
+          <td>${outRow ? esc(outRow["주기장"] || "-") : "-"}</td>
+          <td>${outRow ? fmtStatus(outRow["현황"]) : "-"}</td>
           <td>
-            <button type="button" class="btn ${hasSaved ? "btn-navy" : "btn-sky"} btn-sm sf-row-write" data-idx="${idx}">
-              ${hasSaved ? "불러오기" : "작성"}
-            </button>
+            ${outRow ? `
+              <button type="button" class="btn ${hasSaved ? "btn-navy" : "btn-sky"} btn-sm sf-row-write" data-idx="${idx}">
+                ${hasSaved ? "불러오기" : "작성"}
+              </button>
+            ` : `<span style="color:var(--text-muted);">-</span>`}
           </td>
         </tr>
       `;
@@ -1077,7 +1126,8 @@ export async function render(container, params = {}) {
 
     tbody.querySelectorAll(".sf-row-write").forEach((btn) => {
       btn.onclick = () => {
-        const r = paired[Number(btn.dataset.idx)].outRow;
+        const r = filteredPairs[Number(btn.dataset.idx)].outRow;
+        if (!r) return;
         const key = makeSfKey(r["일자코드"] || r["일자"], r["편명"]);
         if (savedMap.has(key)) {
           activeStn = { ...createDefaultState(), ...savedMap.get(key) };
