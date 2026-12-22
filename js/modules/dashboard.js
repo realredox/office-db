@@ -4,6 +4,21 @@ import { DEFAULT_MANUALS, DEFAULT_EMAIL_REQUESTS } from "../data-defaults.js";
 import { navigateTo } from "../router.js";
 import { loadAirpulseSchedule } from "./station-file.js";
 
+function matchDashScheduleKeyword(r, kw) {
+  if (!kw) return true;
+  const code = (r["항공사코드"] || "").toLowerCase().trim();
+  const flt = (r["편명"] || "").replace(/\s+/g, "").toLowerCase();
+  const fltSuffix = (code && flt.startsWith(code)) ? flt.slice(code.length) : flt;
+  const dst = (r["도착지"] || "").toLowerCase().trim();
+  const ac = (r["기종"] || "").toLowerCase().trim();
+
+  if (code && (code === kw || (kw.length === 1 && code.startsWith(kw)))) return true;
+  if (flt.startsWith(kw)) return true;
+  if (/^\d+$/.test(kw) && fltSuffix.includes(kw)) return true;
+  if (dst.includes(kw) || ac.includes(kw)) return true;
+  return false;
+}
+
 export async function render(container) {
   const [manuals, requests] = await Promise.all([
     fetchCollection("manuals", DEFAULT_MANUALS),
@@ -29,9 +44,7 @@ export async function render(container) {
         </div>
       </div>
 
-      <!-- 하단 다크 퀵 서치 바 -->
       <div class="dark-search-bar">
-        <!-- 좌측: 항공사 2코드 + 키워드 (ELI, MAG, RMD 등) -->
         <div class="search-box-panel">
           <div class="search-box-title">
             <span>항공사 매뉴얼 / 키워드 빠른 검색</span>
@@ -44,7 +57,6 @@ export async function render(container) {
           </div>
         </div>
 
-        <!-- 우측: airpulse-db 오늘/내일 스케줄 클릭 조회 -->
         <div class="search-box-panel">
           <div class="search-box-title">
             <span>airpulse-db 스케줄 조회 → Station File 작성</span>
@@ -57,8 +69,8 @@ export async function render(container) {
             <input type="text" id="hero-flt-filter" class="code-input" style="width:110px" placeholder="코드/편명" />
             <select id="hero-type-filter">
               <option value="ALL">전체 (화물+여객)</option>
-              <option value="화물">화물기만</option>
-              <option value="여객">여객기만</option>
+              <option value="화물">화물기</option>
+              <option value="여객">여객기</option>
             </select>
             <button type="button" class="btn btn-sky" id="hero-btn-schedule">조회</button>
           </div>
@@ -66,12 +78,9 @@ export async function render(container) {
       </div>
     </section>
 
-    <!-- 클릭 시 열리는 airpulse-db 스케줄 결과 패널 -->
     <section id="hero-schedule-result" class="card hidden" style="margin-bottom:20px;"></section>
 
-    <!-- 하단 2x2 카드 그리드 (Prefix / 창고 / 마감 요약 제외) -->
     <section class="grid-2">
-      <!-- 1. 좌상: 항공사 메일 요청 & 최근 공지 -->
       <div class="portal-card">
         <div class="portal-card-head">
           <h3>항공사 메일 요청 · 최근 업데이트</h3>
@@ -93,7 +102,6 @@ export async function render(container) {
         </ul>
       </div>
 
-      <!-- 2. 우상: 외항사 핸들링 규정 -->
       <div class="portal-card">
         <div class="portal-card-head">
           <h3>외항사 핸들링 규정</h3>
@@ -109,7 +117,6 @@ export async function render(container) {
         </ul>
       </div>
 
-      <!-- 3. 좌하: Loadmaster 핵심 가이드 -->
       <div class="portal-card">
         <div class="portal-card-head">
           <h3>Loadmaster 핵심 가이드</h3>
@@ -129,7 +136,6 @@ export async function render(container) {
         </ul>
       </div>
 
-      <!-- 4. 우하: 특수화물 · 현장 도구 바로가기 (안 C) -->
       <div class="portal-card">
         <div class="portal-card-head">
           <h3>특수화물 · 현장 도구 바로가기</h3>
@@ -165,12 +171,10 @@ export async function render(container) {
     </section>
   `;
 
-  // 퀵 버튼
   document.getElementById("quick-ai-btn").onclick = () => navigateTo("tools", { sub: "ai" });
   document.getElementById("quick-vinyl-btn").onclick = () => navigateTo("tools", { sub: "vinyl" });
   document.getElementById("quick-calc-btn").onclick = () => navigateTo("tools", { sub: "calc" });
 
-  // 좌측 매뉴얼 검색
   const runSearch = () => {
     const code = document.getElementById("hero-airline-code").value.trim().toUpperCase();
     const kw = document.getElementById("hero-keyword").value.trim();
@@ -178,24 +182,25 @@ export async function render(container) {
   };
   document.getElementById("hero-btn-search").onclick = runSearch;
   document.getElementById("hero-keyword").addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
+  document.getElementById("hero-airline-code").addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
 
-  // 우측 airpulse-db 스케줄 조회
-  document.getElementById("hero-btn-schedule").onclick = async () => {
+  const runSchedule = async () => {
     const day = document.querySelector('input[name="hero-day"]:checked').value;
-    const codeFilter = document.getElementById("hero-flt-filter").value.trim().toUpperCase();
+    const kw = document.getElementById("hero-flt-filter").value.trim().toLowerCase().replace(/\s+/g, "");
     const typeFilter = document.getElementById("hero-type-filter").value;
     const box = document.getElementById("hero-schedule-result");
     box.classList.remove("hidden");
     box.innerHTML = `<p>airpulse-db에서 <strong>${day}</strong> 스케줄을 불러오는 중...</p>`;
 
-const rows = await loadAirpulseSchedule();
+    const rows = await loadAirpulseSchedule();
     const filtered = rows.filter((r) => {
       const isOutbound = ["OUTBOUND", "DEP", "출발", ""].includes((r.구분 || "").toUpperCase());
       const isMainOp = !r._is_cs;
+      const isForeign = (r["항공사코드"] || "").toUpperCase() !== "KE";
       const matchDay = !r.일자 || r.일자.includes(day);
-      const matchCode = !codeFilter || (r.항공사코드 || "").toUpperCase().includes(codeFilter) || (r.편명 || "").toUpperCase().includes(codeFilter);
+      const matchCode = matchDashScheduleKeyword(r, kw);
       const matchType = typeFilter === "ALL" || r["여객/화물"] === typeFilter;
-      return isOutbound && isMainOp && matchDay && matchCode && matchType;
+      return isOutbound && isMainOp && isForeign && matchDay && matchCode && matchType;
     }).slice(0, 40);
 
     box.innerHTML = `
@@ -237,14 +242,15 @@ const rows = await loadAirpulseSchedule();
     });
   };
 
-  // 카드 클릭 이벤트
+  document.getElementById("hero-btn-schedule").onclick = runSchedule;
+  document.getElementById("hero-flt-filter").addEventListener("keydown", (e) => { if (e.key === "Enter") runSchedule(); });
+
   document.getElementById("go-reqs").onclick = () => navigateTo("manuals", { tab: "requests" });
   document.getElementById("go-airlines").onclick = () => navigateTo("manuals", { tab: "airline" });
   document.getElementById("go-special").onclick = () => navigateTo("manuals", { tab: "special" });
   document.getElementById("go-tools").onclick = () => navigateTo("tools", { sub: "vinyl" });
   document.getElementById("dash-go-loadability").onclick = () => navigateTo("aircraft", { sub: "loadability" });
 
-  // 4번 카드 바로가기 이벤트
   document.getElementById("dash-go-eli").onclick = () => navigateTo("manuals", { tab: "all", keyword: "ELI" });
   document.getElementById("dash-go-mag").onclick = () => navigateTo("manuals", { tab: "special" });
   document.getElementById("dash-go-sf").onclick = () => navigateTo("station-file", {});
